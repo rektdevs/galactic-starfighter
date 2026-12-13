@@ -1,0 +1,4 @@
+game.wasm
+*.png
+*.wav
+.DS_Store

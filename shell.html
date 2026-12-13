@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galactic Starfighter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a fighter's cockpit at night: terse, technical, glowing instruments.
+   IDEA: the screen is the canopy; every instrument floats on it as a heads-up display.
+   PICTURE: the C++-rendered 16:9 view with a crisp HTML HUD layered over its corners.
+   COLOUR and TYPE: void black, cyan instrument lines, amber accents, red for danger; Orbitron + Share Tech Mono.
+   LAYOUT: title, the screen with its HUD, a one-line note; settings, map and log live in the pause menu. */
+:root{color-scheme:dark;--void:#04070a;--glass:rgba(6,18,20,.62);--line:rgba(94,235,224,.32);--cyan:#5eebe0;--cyan-dim:#2c6e6a;--amber:#ffb02e;--red:#ff4d5e;--ink:#d8fbf7;--dim:#86b9b4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 70% at 50% 0%,#0d1d24 0%,var(--void) 62%) fixed;color:var(--ink);font:15px/1.5 "Share Tech Mono",ui-monospace,monospace;overflow-x:clip;min-height:100vh}
+main{max-width:1280px;margin:0 auto;padding:clamp(12px,2.5vw,28px) max(2vw,8px) 28px;display:flex;flex-direction:column;gap:12px}
+header{text-align:center}
+h1{font:900 clamp(22px,4vw,38px)/1.05 Orbitron,sans-serif;margin:0;color:var(--cyan);letter-spacing:.04em;text-shadow:0 0 22px rgba(94,235,224,.45)}
+header p{margin:6px 0 0;color:var(--dim);letter-spacing:.12em;font-size:12px}
+button{font:700 13px Orbitron,sans-serif;letter-spacing:.06em;color:var(--cyan);background:rgba(94,235,224,.06);border:1px solid var(--line);border-radius:3px;min-height:40px;padding:0 12px;cursor:pointer;touch-action:manipulation}
+button:hover{background:rgba(94,235,224,.14)}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button.on,button[aria-pressed=true]{color:#081214;background:var(--cyan);border-color:var(--cyan)}
+button.warn{color:var(--amber);border-color:rgba(255,176,46,.5)}
+
+/* ---- the screen */
+#stage{position:relative}
+.screen{position:relative;container-type:inline-size;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#000;box-shadow:0 0 0 4px #020405,0 0 50px rgba(94,235,224,.12)}
+canvas#c{display:block;width:100%;aspect-ratio:16/9;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;cursor:crosshair;outline:none}
+canvas#c:focus-visible{box-shadow:inset 0 0 0 2px var(--amber)}
+.scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 2px,rgba(0,0,0,.2) 2px 3px)}
+#stage:fullscreen{background:#000;display:flex;align-items:center;justify-content:center}
+#stage:fullscreen .screen{width:min(100vw,177.78vh);border:0;border-radius:0}
+.status{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+#fps{position:absolute;left:50%;bottom:.4em;transform:translateX(-50%);z-index:3;font-size:12px;color:var(--amber);background:rgba(0,0,0,.5);padding:0 6px;pointer-events:none}
+#fps[hidden],.scan[hidden],[hidden]{display:none!important}
+#boot{position:absolute;inset:0;z-index:6;background:rgba(2,6,8,.94);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;padding:16px;text-align:center}
+#boot .logo{font:900 clamp(16px,3.4cqw,30px) Orbitron,sans-serif;color:var(--cyan);letter-spacing:.08em}
+#boot .sub2{color:var(--dim);font-size:clamp(10px,1.2cqw,12px);letter-spacing:.16em}
+#bootLines{min-height:9.5em;text-align:left;color:var(--cyan);font-size:clamp(10px,1.3cqw,13px);width:min(380px,100%)}
+#bootLines div{opacity:0;animation:bl .25s forwards}
+@keyframes bl{to{opacity:1}}
+#bootBar{width:min(380px,100%);height:6px;border:1px solid var(--line)}#bootFill{height:100%;width:0;background:var(--cyan)}
+#bootGo{visibility:hidden}
+
+/* ---- the HUD: sized from the screen's width so it scales in a window, in fullscreen and on phones */
+#hud{position:absolute;inset:0;z-index:2;pointer-events:none;font-size:clamp(9px,1.22cqw,16px);line-height:1.3;color:var(--ink);text-shadow:0 1px 2px #000,0 0 6px rgba(0,0,0,.8)}
+#hud button,#hud input,#hud form,#hud .inv{pointer-events:auto}
+.hp{position:absolute;padding:.55em .8em;background:var(--glass);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(2px)}
+.lbl{color:var(--dim);font-size:.78em;letter-spacing:.1em}
+.h-tl{left:1.1%;top:2%;width:21em}
+.score{display:flex;align-items:baseline;gap:.5em}
+.score b{font:900 1.9em Orbitron,sans-serif;color:#fff2c8;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+#hMult{font:700 1.1em Orbitron,sans-serif;color:var(--amber)}
+.hbar{display:grid;grid-template-columns:4.4em minmax(0,1fr) 3em;gap:.5em;align-items:center;margin-top:.3em;font-size:.85em}
+.hbar span{color:var(--dim);letter-spacing:.08em}
+.hbar i{display:block;height:.55em;border:1px solid var(--line);background:rgba(0,0,0,.45)}
+.hbar u{display:block;height:100%;width:0;background:var(--cyan);transition:width .15s}
+.hbar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.hline{margin-top:.35em;font-size:.8em;color:var(--cyan);letter-spacing:.06em}
+.hline.alert{color:var(--red)}
+.h-tc{left:50%;top:2%;transform:translateX(-50%);width:28em;text-align:center}
+#hDest{font:700 .95em Orbitron,sans-serif;color:#a8f2ff;letter-spacing:.08em}
+#hDest small{font:.85em "Share Tech Mono",monospace;color:var(--dim);margin-left:.4em}
+.track{position:relative;height:.45em;margin-top:.35em;border:1px solid var(--line);background:rgba(0,0,0,.45)}
+.track u{position:absolute;left:0;top:0;bottom:0;width:0;background:#7ae4ff}
+.track.boss{height:.7em;border-color:rgba(255,77,94,.6)}.track.boss u{background:var(--red)}
+#hBossLbl{font:700 .95em Orbitron,sans-serif;color:#ff8a95;letter-spacing:.12em}
+#hTrench{margin-top:.3em;font-size:.8em;color:var(--amber);letter-spacing:.08em}
+.h-tr{position:absolute;right:1.1%;top:2%;display:flex;gap:.6em;align-items:flex-start}
+.h-tr .hp{position:relative}
+.weapon{text-align:right;min-width:11em}
+.weapon b{display:block;font:700 1.05em Orbitron,sans-serif;letter-spacing:.06em}
+#hDots{display:flex;gap:.35em;justify-content:flex-end;margin-top:.3em}#hDots i{width:.6em;height:.6em;border:1px solid var(--cyan);border-radius:50%}#hDots i.on{background:var(--amber);border-color:var(--amber)}
+.weapon small{display:block;margin-top:.2em;color:var(--dim);font-size:.75em}
+#hud .hbtn{min-height:0;height:2.6em;width:2.6em;padding:0;font-size:1em;background:var(--glass);display:grid;place-items:center}
+.h-bl{left:1.1%;bottom:2.5%;display:flex;gap:.6em;align-items:flex-end;padding:.4em}
+#radar{width:7.6em;height:7.6em;image-rendering:pixelated;display:block}
+.rc{font-size:.8em;color:var(--dim)}.rc b{color:var(--ink);font-weight:400;display:block;font-size:1.4em}
+.rleg{display:flex;flex-direction:column;margin-top:.3em;font-size:.85em}.rleg span::before{content:"";display:inline-block;width:.55em;height:.55em;margin-right:.4em;border-radius:50%;background:currentColor}
+.lh{color:#ff4659}.ld{color:#ffbe46}.lb{color:#6ee6ff}
+.h-bc{left:50%;bottom:2.5%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.45em;background:none;border:0;padding:0;backdrop-filter:none}
+#hAuto{max-width:26em;padding:.35em .9em;border:1px solid var(--amber);background:rgba(40,24,0,.7);border-radius:3px;text-align:center;color:var(--amber);font:700 .8em Orbitron,sans-serif;letter-spacing:.08em}
+#hAuto small{display:block;font:.95em "Share Tech Mono",monospace;color:#ffd79a;letter-spacing:.04em}
+.inv{display:flex;gap:.45em}
+#hud .slot{min-height:0;height:auto;padding:.35em .6em;display:flex;align-items:center;gap:.45em;font:700 .85em Orbitron,sans-serif;background:var(--glass)}
+.slot .ic{width:.9em;height:.9em;border-radius:2px}
+.slot b{font-size:1.25em;color:var(--ink)}
+.slot small{font:.85em "Share Tech Mono",monospace;color:var(--dim)}
+.slot.empty{opacity:.45}
+.ic.b{background:#c83434;box-shadow:0 0 6px #ff6050}.ic.a{background:#30aa5c;box-shadow:0 0 6px #50ff8c}.ic.p{background:#e4b228;box-shadow:0 0 6px #ffd250}
+.h-br{right:1.1%;bottom:2.5%;width:23em;padding:.45em .6em}
+#hud[data-mode="0"] .h-br{display:none}
+.ahead{display:flex;align-items:center;gap:.5em;font:700 .75em Orbitron,sans-serif;letter-spacing:.1em;color:var(--amber)}
+#orb{width:1.2em;height:1.2em;border-radius:50%;flex:none;background:radial-gradient(circle at 50% 45%,#c9fff9 0,#5eebe0 30%,#0e3a38 70%);box-shadow:0 0 8px rgba(94,235,224,.6);animation:pulse 2.6s ease-in-out infinite}
+#orb.busy{animation-duration:.7s}#orb.alert{background:radial-gradient(circle at 50% 45%,#ffe0e4 0,#ff4d5e 30%,#3a0e14 70%);box-shadow:0 0 8px rgba(255,77,94,.7)}
+@keyframes pulse{50%{transform:scale(.85);filter:brightness(.8)}}
+#aLink{margin-left:auto;color:var(--dim);font:.95em "Share Tech Mono",monospace;letter-spacing:.04em}
+#log{margin-top:.3em;font-size:.82em;max-height:5.6em;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+#log div{transition:opacity 1s}#log div.old{opacity:.45}
+#log .t{color:var(--cyan-dim);margin-right:.5em}#log .me{color:var(--amber)}#log .alert{color:#ff8a95}#log .crit{color:var(--red)}
+#aForm{display:flex;gap:.35em;margin-top:.35em}
+#aInput{flex:1;font:max(16px,.9em) "Share Tech Mono",monospace;color:var(--ink);background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:3px;padding:0 .5em;height:2.3em}
+#aInput:focus{outline:2px solid var(--amber);outline-offset:0}
+#hud #aForm button{min-height:0;height:2.3em;font-size:.75em;padding:0 .7em}
+#mic.listening{color:#081214;background:var(--red);border-color:var(--red)}
+.touch{left:1.1%;top:52%;transform:translateY(-50%);display:none;flex-direction:column;gap:.4em;padding:0;background:none;border:0;backdrop-filter:none}
+#hud .touch button{pointer-events:auto;min-height:0;height:2.6em;width:4.6em;padding:0;font-size:.8em;background:var(--glass)}
+@media (pointer:coarse){.touch{display:flex}}
+/* hide flight instruments outside a run */
+#hud[data-mode="0"] .flight,#hud[data-mode="2"] .flight{display:none}
+/* speed control: a throttle lever with presets, engine and afterburner gauges, manoeuvring thrusters and the autopilot */
+.h-mr{right:1.1%;top:50%;transform:translateY(-50%);width:10.5em;padding:.55em .6em;display:flex;flex-direction:column;gap:.45em;pointer-events:auto}
+#hSpeed{font:900 1.6em Orbitron,sans-serif;color:#fff2c8;line-height:1;font-variant-numeric:tabular-nums}#hSpeed small{font:.45em "Share Tech Mono",monospace;color:var(--dim);margin-left:.3em}
+#hThrPct{font-size:.8em;color:var(--amber)}
+.lever{display:grid;grid-template-columns:2.4em minmax(0,1fr);gap:.4em;align-items:stretch}
+#thr{writing-mode:vertical-lr;direction:rtl;width:2.4em;height:10.5em;margin:0;accent-color:var(--amber);cursor:ns-resize;touch-action:none}
+.presets{display:flex;flex-direction:column;justify-content:space-between;gap:.25em}
+#hud .presets button{min-height:0;height:auto;flex:1;padding:0 .3em;font-size:.7em;letter-spacing:.04em}
+#hud .presets button.on{color:#1a0f00;background:var(--amber);border-color:var(--amber)}
+.gauge2{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:.4em;align-items:center;font-size:.72em;color:var(--dim);letter-spacing:.06em}
+.gauge2 i{display:block;height:.75em;border:1px solid var(--line);background:rgba(0,0,0,.45)}
+.gauge2 u{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff7a1a,#ffd27a)}
+#hBoostBar{background:linear-gradient(90deg,#3aa7ff,#b8ecff)}
+.rcs{display:grid;grid-template-columns:repeat(3,1.3em);grid-template-rows:repeat(3,1.1em);gap:.1em;justify-content:center;align-items:center;font-size:.85em;color:rgba(94,235,224,.22)}
+.rcs span{text-align:center;transition:color .1s,text-shadow .1s}
+.rcs span.on{color:var(--amber);text-shadow:0 0 6px var(--amber)}
+.rcs .ship{color:var(--cyan)}
+.rcsrow{display:flex;align-items:center;justify-content:space-between;gap:.4em;font-size:.72em;color:var(--dim);letter-spacing:.06em}
+#hud #hAP,#hud #hBoostBtn{min-height:0;height:2.3em;font-size:.72em;padding:0 .4em}
+#hud #hAP.on{color:#1a0f00;background:var(--amber);border-color:var(--amber)}
+#hud #hBoostBtn.on{color:#04121a;background:#8fd8ff;border-color:#8fd8ff}
+#hBoostBtn{display:none}
+@media (pointer:coarse){#hBoostBtn{display:block}}
+
+/* touch screens: A.L.I.C.E. shows her messages; tap her header to talk */
+.ahead{cursor:pointer}
+@media (pointer:coarse){#aForm{display:none}.h-br.talk #aForm{display:flex}}
+/* mid-size screens (phones in landscape, small windows) */
+@container (max-width:900px){.h-br{width:18em}#log{max-height:2.7em}.h-tl{width:17em}.h-tc{width:20em}#thr{height:8em}.rcsrow{display:none}}
+/* narrow screens (phones in portrait): keep the essentials */
+@container (max-width:620px){
+  #hud{font-size:9px}
+  .hline,.h-bl,.weapon,.h-br,.h-mr,#hDest small,#hTrench,.slot small{display:none!important}
+  .h-tl{width:11.5em}.score b{font-size:1.5em}
+  .h-tc{width:12em}
+  .touch{top:58%}
+}
+
+/* ---- pause menu */
+#menu{position:fixed;inset:0;z-index:20;background:rgba(1,4,6,.78);backdrop-filter:blur(3px);display:grid;place-items:center;padding:clamp(8px,3vw,32px)}
+#menu[hidden]{display:none}
+#menu .panel{width:min(860px,100%);max-height:100%;display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);background:#061113;border:1px solid var(--line);border-radius:6px;box-shadow:0 0 60px rgba(94,235,224,.15);overflow:hidden}
+#menu .mhead{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;padding:14px 18px;border-bottom:1px solid var(--line)}
+#menu h2{margin:0;font:900 24px Orbitron,sans-serif;color:var(--cyan);letter-spacing:.08em}
+#runInfo{font-size:13px;color:var(--dim)}
+#menu nav{display:flex;flex-direction:column;gap:6px;padding:14px;border-right:1px solid var(--line);overflow-y:auto}
+#menu nav button{text-align:left}
+#menu nav .sep{height:1px;background:var(--line);margin:6px 0}
+#menu nav button.tab[aria-selected=true]{color:#1a0f00;background:var(--amber);border-color:var(--amber)}
+#menu nav button.danger{color:var(--red);border-color:rgba(255,77,94,.45)}
+.pages{overflow-y:auto;padding:14px 18px 18px}
+.page h3{margin:0 0 6px;font:700 13px Orbitron,sans-serif;letter-spacing:.12em;color:var(--amber)}
+.page .intro{margin:0 0 10px;color:var(--dim);font-size:13px}
+.set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:9px 0;border-bottom:1px solid rgba(94,235,224,.12)}
+.set .lbl{color:var(--ink)}.set .desc{display:block;color:var(--dim);font-size:12.5px}
+.set .ctl{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.set input[type=range]{width:min(190px,40vw);accent-color:var(--amber);height:28px}
+.set .val{min-width:3.6em;text-align:right;color:var(--amber);font-variant-numeric:tabular-nums}
+.seg button{min-width:72px}
+.keyrow{display:grid;grid-template-columns:minmax(0,1fr) 112px 112px;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid rgba(94,235,224,.12)}
+.keyrow button{font:15px "Share Tech Mono",monospace;letter-spacing:0;min-height:36px}
+.keyrow button.listen{color:#1a0f00;background:var(--amber);border-color:var(--amber)}
+.keyrow button.empty{color:var(--cyan-dim)}
+.keyrow.head{color:var(--dim);font-size:12px;border:0}
+@media(max-width:520px){.set{grid-template-columns:1fr}.set .ctl{justify-content:flex-start}.set input[type=range]{width:min(260px,70vw)}}
+@media(max-width:640px){#menu .panel{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr);height:100%}#menu nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}#menu nav button{flex:1 1 30%;text-align:center;font-size:11px;padding:0 6px}#menu nav .sep{display:none}.keyrow{grid-template-columns:minmax(0,1fr) 84px 84px}}
+
+#menu .panel{max-height:min(100%,760px)}
+.mapList{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 18px;margin:0;padding:0;list-style:none;font-size:13.5px}
+.mapList li{display:flex;justify-content:space-between;gap:8px;color:var(--cyan-dim);white-space:nowrap}
+.mapList li.done{color:var(--dim)}.mapList li.done span:first-child::before{content:"\2713  ";color:var(--cyan)}
+.mapList li.cur{color:var(--amber)}.mapList li.cur span:first-child::before{content:"\25B6  "}
+.maptrack{height:6px;border:1px solid var(--line);margin:12px 0 4px}.maptrack u{display:block;height:100%;width:0;background:var(--amber)}
+.histLog{font-size:13.5px;max-height:none}.histLog div{padding:2px 0;border-bottom:1px solid rgba(94,235,224,.08)}
+.histLog .t{color:var(--cyan-dim);margin-right:8px}.histLog .me{color:var(--amber)}.histLog .alert{color:#ff8a95}.histLog .crit{color:var(--red)}
+.note{color:var(--dim);font-size:13px;text-align:center;max-width:820px;margin:2px auto 0}
+.note b{color:var(--ink);font-weight:400}
+@media(prefers-reduced-motion:reduce){#orb{animation:none}#bootLines div{animation:none;opacity:1}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GALACTIC STARFIGHTER</h1>
+    <p>COMBAT NAV // A JOURNEY FROM MERCURY TO ROSS 128</p>
+  </header>
+
+  <div id="stage">
+  <div class="screen">
+    <canvas id="c" width="480" height="270" tabindex="0" aria-label="Galactic Starfighter game screen"></canvas>
+    <div class="scan" id="scan"></div>
+
+    <div id="hud" data-mode="0">
+      <div class="hp h-tl flight" aria-label="Ship status">
+        <div class="score"><span class="lbl">SCORE</span><b id="hScore">0</b><span id="hMult"></span></div>
+        <div class="hbar"><span>ARMOR</span><i><u id="hArmor"></u></i><em id="hArmorV">100%</em></div>
+        <div class="hbar"><span>HEAT</span><i><u id="hHeat"></u></i><em id="hHeatV">0%</em></div>
+        <div class="hline" id="hThrust">CRUISE // 0.35 c</div>
+        <div class="hline" id="hSys">SYSTEMS NOMINAL</div>
+      </div>
+      <div class="hp h-tc flight" aria-label="Journey">
+        <div id="hNav"><div id="hDest">NEXT: MERCURY<small>0.39 AU</small></div><div class="track"><u id="hLeg"></u></div></div>
+        <div id="hBoss" hidden><div id="hBossLbl">MEGA SHIP</div><div class="track boss"><u id="hBossHp"></u></div></div>
+        <div id="hTrench" hidden>TRENCH RUN</div>
+      </div>
+      <div class="h-tr">
+        <div class="hp weapon flight"><span class="lbl">WEAPON</span><b id="hWeapon">PULSE RIFLE</b><div id="hDots"><i></i><i class="on"></i><i></i><i></i></div><small id="hWeaponHint">Q / E</small></div>
+        <button id="hMenu" class="hbtn" aria-label="Pause menu and settings" title="Pause menu and settings">&#9776;</button>
+      </div>
+      <div class="hp h-bl flight" aria-label="Radar">
+        <canvas id="radar" width="96" height="96" aria-label="Radar"></canvas>
+        <div class="rc">CONTACTS<b id="contacts">0</b><div class="rleg"><span class="lh">HOSTILE</span><span class="ld">DEBRIS</span><span class="lb">STARS</span></div></div>
+      </div>
+      <div class="hp h-bc flight">
+        <div id="hAuto" hidden>AUTOPILOT // A.L.I.C.E. HAS THE CONTROLS<small id="hAutoSub">SCANNING</small></div>
+        <div class="inv" aria-label="Inventory">
+          <button class="slot empty" data-item="0" aria-label="Use bomb"><span class="ic b"></span><b id="n0">0</b>BOMB<small id="k0">1</small></button>
+          <button class="slot empty" data-item="1" aria-label="Use armor kit"><span class="ic a"></span><b id="n1">0</b>ARMOR<small id="k1">2</small></button>
+          <button class="slot empty" data-item="2" aria-label="Use power-up"><span class="ic p"></span><b id="n2">0</b>POWER<small id="k2">3</small></button>
+        </div>
+      </div>
+      <div class="hp h-br" aria-label="A.L.I.C.E.">
+        <div class="ahead"><span id="orb"></span>A.L.I.C.E.<span id="aLink">LOCAL CORE</span></div>
+        <div id="log" aria-live="polite"></div>
+        <form id="aForm" autocomplete="off">
+          <input id="aInput" type="text" maxlength="160" placeholder="Talk to A.L.I.C.E. (Enter)" aria-label="Ask or command A.L.I.C.E.">
+          <button type="button" id="mic" hidden>MIC</button>
+          <button type="submit">SEND</button>
+        </form>
+      </div>
+      <div class="hp h-mr flight" aria-label="Speed control">
+        <span class="lbl">SPEED CONTROL</span>
+        <div id="hSpeed">0.35<small>c</small></div>
+        <div id="hThrPct">THROTTLE 35%</div>
+        <div class="lever">
+          <input type="range" id="thr" min="0" max="100" step="1" value="35" aria-label="Throttle">
+          <div class="presets" role="group" aria-label="Throttle presets">
+            <button data-preset="3">WARP</button><button data-preset="2">FAST</button><button data-preset="1">CRUISE</button><button data-preset="0">STOP</button>
+          </div>
+        </div>
+        <div class="gauge2"><span>ENGINE</span><i><u id="hEng"></u></i></div>
+        <div class="gauge2"><span>BOOST</span><i><u id="hBoostBar"></u></i></div>
+        <div class="rcsrow"><span>THRUSTERS</span>
+          <div class="rcs" aria-hidden="true"><span></span><span id="rcU">&#9650;</span><span></span><span id="rcL">&#9664;</span><span class="ship">&#9670;</span><span id="rcR">&#9654;</span><span></span><span id="rcD">&#9660;</span><span></span></div>
+        </div>
+        <button id="hBoostBtn" aria-label="Afterburner (hold)">BOOST (HOLD)</button>
+        <button id="hAP" aria-pressed="false">AUTOPILOT</button>
+      </div>
+      <div class="hp touch flight" aria-label="Touch controls">
+        <button id="tRollL" aria-label="Barrel roll left">&#8634; ROLL</button>
+        <button id="tRollR" aria-label="Barrel roll right">ROLL &#8635;</button>
+        <button id="tWpn" aria-label="Next weapon">WPN</button>
+        <button id="tThr" aria-label="Change throttle">THR</button>
+        <button id="tAuto" aria-label="Autopilot on or off">AUTO</button>
+      </div>
+    </div>
+
+    <div id="fps" hidden>-- FPS</div>
+    <div class="status" id="status">LOADING…</div>
+    <div id="boot">
+      <div class="logo">045MW SYSTEM BOOT</div>
+      <div class="sub2">GALACTIC STARFIGHTER // PILOT OS</div>
+      <div id="bootLines"></div>
+      <div id="bootBar"><div id="bootFill"></div></div>
+      <button id="bootGo">[ TAP TO INITIALIZE ]</button>
+    </div>
+  </div>
+  <div id="menu" role="dialog" aria-modal="true" aria-labelledby="menuTitle" hidden>
+    <div class="panel">
+      <div class="mhead"><h2 id="menuTitle">PAUSED</h2><div id="runInfo"></div></div>
+      <nav aria-label="Pause menu">
+        <button id="mResume">RESUME</button>
+        <div class="sep"></div>
+        <button class="tab" data-tab="map" role="tab">MAP</button>
+        <button class="tab" data-tab="log" role="tab">A.L.I.C.E. LOG</button>
+        <button class="tab" data-tab="controls" role="tab">CONTROLS</button>
+        <button class="tab" data-tab="audio" role="tab">AUDIO</button>
+        <button class="tab" data-tab="graphics" role="tab">GRAPHICS</button>
+        <button class="tab" data-tab="gameplay" role="tab">GAMEPLAY</button>
+        <div class="sep"></div>
+        <button id="mRestart" class="warn">RESTART RUN</button>
+        <button id="mQuit" class="danger">QUIT TO HANGAR</button>
+      </nav>
+      <div class="pages" id="pages"></div>
+    </div>
+  </div>
+  </div>
+
+  <p class="note"><span id="pauseKeyHint">ESC</span> or <b>&#9776;</b> opens the menu: map, log, controls, audio, graphics and gameplay. Controllers and touch work too. Everything runs on <b>C++</b> compiled to a <b>__WASM_SIZE__ WebAssembly</b> file, including the 3D renderer and the synthesizer.</p>
+</main>
+<script>
+{
+  const WASM = "__WASM_B64__";
+  const $ = id => document.getElementById(id);
+  const canvas = $('c'), ctx = canvas.getContext('2d');
+  const WEAPONS = [['VULCAN', 'RAPID / LOW DAMAGE'], ['PULSE RIFLE', 'STANDARD OUTPUT'], ['NOVA BEAM', 'HIGH YIELD / CYAN CHARGE'], ['HEAVY CANNON', 'SPLASH / SLOW RELOAD']];
+  const ITEMS = ['bomb', 'armor kit', 'power-up'];
+  const WAYPOINTS = [['MERCURY', '0.39 AU'], ['VENUS', '0.72 AU'], ['EARTH', '1.00 AU'], ['MARS', '1.52 AU'], ['ASTEROID BELT', '2.8 AU'], ['JUPITER', '5.20 AU'],
+    ['SATURN', '9.58 AU'], ['URANUS', '19.2 AU'], ['NEPTUNE', '30.1 AU'], ['KUIPER BELT', '50 AU'], ['OORT CLOUD', '5,000 AU'], ['PROXIMA CENTAURI', '4.24 LY'],
+    ['ALPHA CENTAURI', '4.37 LY'], ["BARNARD'S STAR", '5.96 LY'], ['WOLF 359', '7.86 LY'], ['SIRIUS', '8.60 LY'], ['EPSILON ERIDANI', '10.5 LY'], ['ROSS 128', '11.0 LY']];
+  const wpName = i => i < WAYPOINTS.length ? WAYPOINTS[i][0] : 'DEEP SPACE';
+  const title = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  const CMD = { ITEM: 1, WEAPON: 2, CYCLE: 3, THROTTLE: 4, ROLL: 5, AUTOPILOT: 6, PAUSE: 7, SHIP: 8, COMBAT: 9, LAUNCH: 10, MENU: 11, RESTART: 12, SET_PAUSE: 13, THROTTLE_SET: 14 };
+  const MODE = { TITLE: 0, PLAY: 1, OVER: 2, PAUSED: 3 };
+  let game = null, S = null;   // S: live telemetry from the game
+  const st = i => S ? S[i] : 0;
+  const command = (c, a = 0) => game && game.cmd(c, a);
+  const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+  // ------------------------------------------------------------ settings ----
+  const DEFAULTS = { sound: true, master: 0.8, sfxVol: 1, musicOn: true, musicVol: 0.7, vox: false, voxRate: 1.1,
+    scanlines: true, smooth: false, shake: true, flashes: true, particles: 1, dust: true, reticle: true, camFollow: 1, fps: false,
+    difficulty: 1, invertY: false, touchFire: true, chatter: 2, padDeadzone: 0.2, padRumble: true };
+  const settings = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(lsGet('scSettings')) || {}; } catch { return {}; } })());
+  let audio = null, gain = null;
+  const applySettings = () => {
+    if (game) {
+      const o = [settings.shake ? 1 : 0, settings.flashes ? 1 : 0, settings.particles, settings.dust ? 1 : 0, settings.difficulty, settings.reticle ? 1 : 0,
+        settings.invertY ? 1 : 0, settings.sfxVol, settings.musicVol, settings.touchFire ? 1 : 0, settings.camFollow];
+      o.forEach((v, i) => game.set_option(i, +v));
+      game.set_option(11, 0);   // the page draws the HUD over the screen
+      game.set_music(settings.musicOn && settings.sound ? 1 : 0);
+    }
+    if (gain) gain.gain.value = settings.sound ? settings.master : 0;
+    $('scan').hidden = !settings.scanlines;
+    canvas.style.imageRendering = settings.smooth ? 'auto' : '';
+    $('fps').hidden = !settings.fps;
+    lsSet('scSettings', JSON.stringify(settings));
+  };
+
+  // ------------------------------------------------------------- key map ----
+  const ACTIONS = [
+    ['up', 'Fly up', ['ArrowUp', 'KeyW']], ['down', 'Fly down', ['ArrowDown', 'KeyS']],
+    ['left', 'Fly left (hangar: scout)', ['ArrowLeft', 'KeyA']], ['right', 'Fly right (hangar: heavy)', ['ArrowRight', 'KeyD']],
+    ['fire', 'Fire (hold) / launch', ['Space', 'KeyJ']], ['wprev', 'Previous weapon', ['KeyQ', '']], ['wnext', 'Next weapon', ['KeyE', '']],
+    ['rollL', 'Barrel roll left', ['KeyZ', '']], ['rollR', 'Barrel roll right', ['KeyX', '']],
+    ['bomb', 'Use bomb', ['Digit1', '']], ['armor', 'Use armor kit', ['Digit2', '']], ['power', 'Use power-up', ['Digit3', '']],
+    ['throttle', 'Throttle preset: stop / cruise / fast / warp', ['KeyT', '']], ['thrUp', 'Throttle up', ['KeyR', 'Equal']], ['thrDown', 'Throttle down', ['KeyF', 'Minus']],
+    ['boost', 'Afterburner (hold)', ['ShiftLeft', 'ShiftRight']], ['auto', 'Autopilot on / off (hangar: launch with it)', ['KeyG', '']],
+    ['mode', 'Combat / free flight (hangar)', ['KeyC', '']], ['pause', 'Pause menu', ['Escape', 'KeyP']],
+    ['talk', 'Talk to A.L.I.C.E.', ['Enter', 'Slash']], ['mute', 'Mute all sound', ['KeyM', '']],
+  ];
+  // Gamepad (standard layout): A0 B1 X2 Y3 LB4 RB5 LT6 RT7 View8 Menu9 L3 10 R3 11 D-pad up12 down13 left14 right15
+  const PAD_LAYOUT = [
+    ['LEFT STICK', 'Fly (analog: push further to fly faster)'], ['A / RT', 'Fire (hold) / launch / confirm'], ['LB / RB', 'Barrel roll left / right'],
+    ['X / LT', 'Next / previous weapon'], ['D-PAD ←', 'Use bomb'], ['D-PAD ↑', 'Use armor kit'], ['D-PAD →', 'Use power-up'],
+    ['D-PAD ↓', 'Throttle preset: stop / cruise / fast / warp'], ['RIGHT STICK ↑↓', 'Throttle up / down'], ['Y', 'Autopilot on / off'], ['B', 'Afterburner (hold) / back'],
+    ['VIEW / BACK', 'Combat / free flight (hangar)'], ['MENU / START', 'Pause menu'],
+  ];
+  const bindings = {};
+  const loadKeys = saved => ACTIONS.forEach(([id, , def]) => { bindings[id] = (saved && Array.isArray(saved[id]) ? saved[id] : def).slice(0, 2); while (bindings[id].length < 2) bindings[id].push(''); });
+  loadKeys((() => { try { return JSON.parse(lsGet('scKeys')); } catch { return null; } })());
+  let codeMap = {};
+  const KEY_NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'SPACE', Escape: 'ESC', Enter: 'ENTER', Slash: '/', Backquote: '`',
+    Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Backslash: '\\', Tab: 'TAB',
+    ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT', ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL', AltLeft: 'L-ALT', AltRight: 'R-ALT', CapsLock: 'CAPS' };
+  const keyName = c => c ? (KEY_NAMES[c] || c.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'NUM ')) : '—';
+  const keysOf = id => bindings[id].filter(Boolean).map(keyName).join(' / ') || 'unbound';
+  const renderKeyHints = () => {
+    $('pauseKeyHint').textContent = keysOf('pause');
+    ['bomb', 'armor', 'power'].forEach((id, i) => { $('k' + i).textContent = keysOf(id); });
+    $('hWeaponHint').textContent = keysOf('wprev') + ' / ' + keysOf('wnext');
+  };
+  const rebuildKeys = () => {
+    codeMap = {};
+    for (const id in bindings) bindings[id].forEach(c => { if (c) codeMap[c] = id; });
+    lsSet('scKeys', JSON.stringify(bindings));
+    renderKeyHints();
+  };
+  rebuildKeys();
+
+  // ---------------------------------------------------------------- boot ----
+  const bootText = ['INITIALIZING NAV CORE...', 'LOADING STAR CHARTS: SOL TO ROSS 128...', 'CALIBRATING PULSE SENSORS...', 'SYNCING GYRO STABILIZERS...',
+    'CHARGING CANNON CAPACITORS...', 'WAKING A.L.I.C.E. TACTICAL AI...', 'VERIFYING PILOT LINK...', 'SYSTEMS NOMINAL'];
+  bootText.forEach((t, i) => { const d = document.createElement('div'); d.textContent = '> ' + t; d.style.animationDelay = (0.3 + i * 0.32) + 's'; $('bootLines').appendChild(d); });
+  let bootP = 0;
+  const bootTimer = setInterval(() => {
+    bootP = Math.min(100, bootP + 1.2 + Math.random() * 2.2);
+    $('bootFill').style.width = bootP + '%';
+    if (bootP >= 100) { clearInterval(bootTimer); $('bootGo').style.visibility = 'visible'; $('bootGo').focus({ preventScroll: true }); }
+  }, 50);
+  const finishBoot = () => { $('boot').remove(); startAudio(); canvas.focus({ preventScroll: true }); alice.hello(); };
+  $('bootGo').addEventListener('click', finishBoot);
+
+  // --------------------------------------------------------------- input ----
+  const held = { left: false, right: false, up: false, down: false, fire: false, boost: false };
+  const MOVE = { left: 1, right: 1, up: 1, down: 1, fire: 1, boost: 1 };
+  let thrPending = null, thrPendingT = 0;   // remembers the last setting sent, so quick taps add up before the game reports back
+  const nudgeThrottle = d => {
+    const base = thrPending !== null && performance.now() - thrPendingT < 400 ? thrPending : st(36);
+    thrPending = Math.max(0, Math.min(1, Math.round((base + d) * 100) / 100)); thrPendingT = performance.now();
+    command(CMD.THROTTLE_SET, Math.round(thrPending * 100));
+  };
+  let tapped = false, rebinding = null;
+  const typing = e => { const t = e.target; return t && ((t.tagName === 'INPUT' && t.type !== 'range') || t.tagName === 'TEXTAREA' || t.isContentEditable); };
+  addEventListener('keydown', e => {
+    if (rebinding) { e.preventDefault(); e.stopPropagation(); menu.finishRebind(e.code); return; }
+    if (typing(e)) { if (e.code === 'Escape') { e.target.blur(); canvas.focus({ preventScroll: true }); } return; }
+    if ($('boot')) { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if ($('bootGo').style.visibility === 'visible') finishBoot(); } return; }
+    const a = codeMap[e.code];
+    if (menu.isOpen) {
+      if (e.code === 'Escape' || a === 'pause') { e.preventDefault(); menu.close(); }
+      return;
+    }
+    startAudio();
+    if (!a) return;
+    if (MOVE[a]) { held[a] = true; if (a === 'fire') tapped = true; e.preventDefault(); return; }
+    e.preventDefault();
+    if (a === 'thrUp') { nudgeThrottle(0.05); return; }
+    if (a === 'thrDown') { nudgeThrottle(-0.05); return; }
+    if (e.repeat) return;
+    switch (a) {
+      case 'wprev': command(CMD.CYCLE, -1); break;
+      case 'wnext': command(CMD.CYCLE, 1); break;
+      case 'rollL': command(CMD.ROLL, -1); break;
+      case 'rollR': command(CMD.ROLL, 1); break;
+      case 'bomb': command(CMD.ITEM, 0); break;
+      case 'armor': command(CMD.ITEM, 1); break;
+      case 'power': command(CMD.ITEM, 2); break;
+      case 'throttle': command(CMD.THROTTLE, (st(7) + 1) % 4); break;
+      case 'auto': command(CMD.AUTOPILOT, 2); break;
+      case 'mode': command(CMD.COMBAT, 2); break;
+      case 'pause': if (st(0) === MODE.OVER && e.code === 'Escape') command(CMD.MENU); else menu.show(); break;
+      case 'mute': settings.sound = !settings.sound; applySettings(); break;
+      case 'talk': $('aInput').focus(); break;
+    }
+  });
+  addEventListener('keyup', e => { const a = codeMap[e.code]; if (MOVE[a]) held[a] = false; });
+  addEventListener('blur', () => { for (const k in held) held[k] = false; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && st(0) === MODE.PLAY) menu.show(); });
+
+  // touch / mouse drag on the screen: fly toward the finger and fire
+  let pointerId = null;
+  const aim = e => {
+    if (!game) return;
+    const r = canvas.getBoundingClientRect();
+    game.set_pointer(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1, 1);
+  };
+  canvas.addEventListener('pointerdown', e => {
+    startAudio(); canvas.focus({ preventScroll: true });
+    const m = st(0);
+    if (m === MODE.TITLE) {   // tap a ship card to choose it, the mode line to change mode, the bottom to launch
+      const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      if (y < 0.7) { command(CMD.SHIP, x < 0.5 ? 0 : 1); return; }
+      if (y < 0.79) { command(CMD.COMBAT, 2); return; }
+      command(CMD.LAUNCH); return;
+    }
+    if (m === MODE.PAUSED) { menu.show(); return; }
+    if (m !== MODE.PLAY) { tapped = true; return; }
+    pointerId = e.pointerId; canvas.setPointerCapture(e.pointerId); aim(e);
+  });
+  canvas.addEventListener('pointermove', e => { if (e.pointerId === pointerId) aim(e); });
+  const release = e => { if (e.pointerId !== pointerId) return; pointerId = null; if (game) game.set_pointer(0, 0, 0); };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+
+  // console buttons
+  document.querySelectorAll('[data-item]').forEach(b => b.addEventListener('click', () => command(CMD.ITEM, +b.dataset.item)));
+  $('tRollL').addEventListener('click', () => command(CMD.ROLL, -1));
+  $('tRollR').addEventListener('click', () => command(CMD.ROLL, 1));
+  $('tWpn').addEventListener('click', () => command(CMD.CYCLE, 1));
+  $('tThr').addEventListener('click', () => command(CMD.THROTTLE, (st(7) + 1) % 4));
+  // speed panel: lever, presets, afterburner, autopilot
+  const thr = $('thr');
+  let thrDragging = false;
+  thr.addEventListener('pointerdown', () => { thrDragging = true; });
+  thr.addEventListener('input', () => command(CMD.THROTTLE_SET, +thr.value));
+  const thrDone = () => { thrDragging = false; canvas.focus({ preventScroll: true }); };
+  thr.addEventListener('pointerup', thrDone); thr.addEventListener('change', thrDone);
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => command(CMD.THROTTLE, +b.dataset.preset)));
+  $('hAP').addEventListener('click', () => command(CMD.AUTOPILOT, 2));
+  const boostBtn = $('hBoostBtn');
+  boostBtn.addEventListener('pointerdown', e => { e.preventDefault(); held.boost = true; boostBtn.classList.add('on'); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => boostBtn.addEventListener(t, () => { held.boost = false; boostBtn.classList.remove('on'); }));
+  $('tAuto').addEventListener('click', () => command(CMD.AUTOPILOT, 2));
+  $('hMenu').addEventListener('click', () => menu.show());
+  document.querySelector('.ahead').addEventListener('click', () => { const p = document.querySelector('.h-br'); p.classList.toggle('talk'); if (p.classList.contains('talk')) $('aInput').focus(); });
+  document.querySelectorAll('#hud button').forEach(b => b.addEventListener('click', () => { if (!b.closest('form')) canvas.focus({ preventScroll: true }); }));
+
+  // --------------------------------------------------------------- sound ----
+  const startAudio = () => {
+    if (!game) return;
+    if (audio) { if (audio.state === 'suspended') audio.resume().catch(() => {}); return; }
+    try {
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      game.audio_init(audio.sampleRate);
+      const node = audio.createScriptProcessor(2048, 0, 1);
+      node.onaudioprocess = e => {
+        const out = e.outputBuffer.getChannelData(0), ptr = game.audio_render(out.length);
+        out.set(new Float32Array(game.memory.buffer, ptr, out.length));
+      };
+      gain = audio.createGain(); node.connect(gain); gain.connect(audio.destination);
+      audio.resume().catch(() => {});
+      applySettings();
+    } catch { audio = null; }
+  };
+
+  // ---------------------------------------------------------- pause menu ----
+  const menu = (() => {
+    const el = $('menu'), pages = $('pages');
+    let isOpen = false, resumeOnClose = false, tab = 'map', lastFocus = null;
+    const PAGES = {
+      audio: { title: 'AUDIO', intro: 'Every sound and the music are synthesized live by the game\'s C++ code.', rows: [
+        ['toggle', 'sound', 'Sound', 'All game audio (also on the Mute key)'],
+        ['slider', 'master', 'Master volume', '', 0, 1, 0.05],
+        ['slider', 'sfxVol', 'Effects volume', 'Lasers, explosions, alarms', 0, 1, 0.05],
+        ['toggle', 'musicOn', 'Music', 'Synthwave soundtrack during runs'],
+        ['slider', 'musicVol', 'Music volume', '', 0, 1, 0.05],
+        ['toggle', 'vox', 'A.L.I.C.E. voice', 'She speaks her callouts and answers aloud'],
+        ['slider', 'voxRate', 'Voice speed', '', 0.8, 1.4, 0.05, 'x'],
+      ] },
+      graphics: { title: 'GRAPHICS', intro: 'The game renders at 480×270 (16:9) in its own software 3D engine.', rows: [
+        ['button', 'fullscreen', 'Fullscreen', 'Fill the screen with the game. Esc leaves fullscreen.', () => (document.fullscreenElement ? 'EXIT' : 'ENTER')],
+        ['toggle', 'scanlines', 'Scanlines', 'CRT-style lines over the picture'],
+        ['choice', 'smooth', 'Pixel style', 'Sharp keeps the pixel-art look', [[false, 'SHARP'], [true, 'SMOOTH']]],
+        ['toggle', 'shake', 'Screen shake', 'On hits and big explosions'],
+        ['toggle', 'flashes', 'Flashing effects', 'Turn off to soften full-screen flashes'],
+        ['choice', 'particles', 'Particles', 'Sparks and debris', [[0.4, 'LOW'], [1, 'NORMAL'], [1.6, 'HIGH']]],
+        ['toggle', 'dust', 'Speed lines', 'Streaks that rush past the ship'],
+        ['toggle', 'reticle', 'Aiming reticle', 'Brackets showing where your shots go'],
+        ['slider', 'camFollow', 'Camera follow', 'How much the camera tracks your ship', 0, 1, 0.1],
+        ['toggle', 'fps', 'Show FPS', 'Frame rate in the corner of the screen'],
+      ] },
+      gameplay: { title: 'GAMEPLAY', intro: 'Changes apply immediately, even mid-run.', rows: [
+        ['choice', 'difficulty', 'Difficulty', 'Easy: 40% less damage and slower enemy fire. Hard: the opposite.', [[0, 'EASY'], [1, 'NORMAL'], [2, 'HARD']]],
+        ['toggle', 'invertY', 'Invert up / down', 'Up flies down, like a flight stick'],
+        ['toggle', 'touchFire', 'Touch auto-fire', 'Fire while your finger is on the screen'],
+        ['choice', 'chatter', 'A.L.I.C.E. callouts', 'How much she talks during a run', [[2, 'ALL'], [1, 'IMPORTANT'], [0, 'OFF']]],
+        ['button', 'resetAll', 'Reset all settings', 'Audio, graphics and gameplay back to defaults (keys stay)', () => 'RESET'],
+      ] },
+    };
+    const fmt = (v, unit) => unit === 'x' ? (+v).toFixed(2) + 'x' : Math.round(v * 100) + '%';
+    const actions = {
+      fullscreen: () => {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else ($('stage').requestFullscreen ? $('stage').requestFullscreen() : Promise.reject()).then(() => { canvas.focus({ preventScroll: true }); }).catch(() => alice.say('Fullscreen is not available in this view.'));
+      },
+      resetAll: () => { Object.assign(settings, DEFAULTS); applySettings(); render(); },
+    };
+    const row = (lbl, desc) => {
+      const r = document.createElement('div'); r.className = 'set';
+      const l = document.createElement('div'); l.className = 'lbl'; l.textContent = lbl;
+      if (desc) { const d = document.createElement('span'); d.className = 'desc'; d.textContent = desc; l.appendChild(d); }
+      const c = document.createElement('div'); c.className = 'ctl';
+      r.append(l, c); return [r, c];
+    };
+    const renderSettings = (page, box) => {
+      page.rows.forEach(([type, key, lbl, desc, a, b, step, unit]) => {
+        const [r, c] = row(lbl, desc);
+        if (type === 'toggle') {
+          const btn = document.createElement('button'); btn.setAttribute('aria-pressed', !!settings[key]); btn.textContent = settings[key] ? 'ON' : 'OFF';
+          btn.setAttribute('aria-label', lbl);
+          btn.addEventListener('click', () => { settings[key] = !settings[key]; applySettings(); btn.setAttribute('aria-pressed', settings[key]); btn.textContent = settings[key] ? 'ON' : 'OFF'; if (key === 'vox' && settings.vox) alice.speak('Voice online.'); });
+          c.appendChild(btn);
+        } else if (type === 'slider') {
+          const inp = document.createElement('input'); inp.type = 'range'; inp.min = a; inp.max = b; inp.step = step; inp.value = settings[key]; inp.setAttribute('aria-label', lbl);
+          const v = document.createElement('span'); v.className = 'val'; v.textContent = fmt(settings[key], unit);
+          inp.addEventListener('input', () => { settings[key] = +inp.value; v.textContent = fmt(settings[key], unit); applySettings(); });
+          c.append(inp, v);
+        } else if (type === 'choice') {
+          const seg = document.createElement('div'); seg.className = 'seg ctl'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', lbl);
+          a.forEach(([val, name]) => {
+            const btn = document.createElement('button'); btn.textContent = name; btn.setAttribute('aria-pressed', settings[key] === val);
+            btn.addEventListener('click', () => { settings[key] = val; applySettings(); [...seg.children].forEach(x => x.setAttribute('aria-pressed', x === btn)); });
+            seg.appendChild(btn);
+          });
+          c.appendChild(seg);
+        } else if (type === 'button') {
+          const btn = document.createElement('button'); btn.className = 'warn'; btn.textContent = a();
+          btn.addEventListener('click', () => { actions[key](); setTimeout(() => { btn.textContent = a(); }, 300); });
+          c.appendChild(btn);
+        }
+        box.appendChild(r);
+      });
+    };
+    const renderControls = box => {
+      const head = document.createElement('div'); head.className = 'keyrow head';
+      ['ACTION', 'KEY', 'ALTERNATE'].forEach(t => { const s = document.createElement('span'); s.textContent = t; head.appendChild(s); });
+      box.appendChild(head);
+      ACTIONS.forEach(([id, label]) => {
+        const r = document.createElement('div'); r.className = 'keyrow';
+        const l = document.createElement('span'); l.textContent = label; r.appendChild(l);
+        for (let slot = 0; slot < 2; slot++) {
+          const b = document.createElement('button'); const code = bindings[id][slot];
+          b.textContent = keyName(code); if (!code) b.classList.add('empty');
+          b.setAttribute('aria-label', `${label}, ${slot ? 'alternate' : 'main'} key: ${code ? keyName(code) : 'none'}. Press to change.`);
+          b.addEventListener('click', () => {
+            if (rebinding) rebinding.btn.classList.remove('listen');
+            rebinding = { id, slot, btn: b }; b.classList.add('listen'); b.textContent = 'PRESS KEY…';
+          });
+          r.appendChild(b);
+        }
+        box.appendChild(r);
+      });
+      const [r, c] = row('Reset controls', 'Every key back to its default');
+      const btn = document.createElement('button'); btn.className = 'warn'; btn.textContent = 'RESET';
+      btn.addEventListener('click', () => { loadKeys(null); rebuildKeys(); render(); });
+      c.appendChild(btn); box.appendChild(r);
+      const [r2] = row('Touch', 'Drag on the screen to fly; your ship fires while your finger is down (see Gameplay → Touch auto-fire). The console has buttons for rolls, weapons and items.');
+      box.appendChild(r2);
+      const h = document.createElement('h3'); h.className = 'sub'; h.textContent = 'GAMEPAD';
+      const p = document.createElement('p'); p.className = 'intro';
+      p.textContent = pad.connected() ? `Connected: ${pad.name()}. In menus: D-pad or stick to move, A to choose, B to go back, left/right to change sliders.` : 'No controller detected. Connect one and press any button. In menus: D-pad or stick to move, A to choose, B to go back.';
+      box.append(h, p);
+      PAD_LAYOUT.forEach(([b, what]) => { const r = document.createElement('div'); r.className = 'padrow'; const x = document.createElement('b'); x.textContent = b; const y = document.createElement('span'); y.textContent = what; r.append(x, y); box.appendChild(r); });
+      renderSettings({ rows: [
+        ['slider', 'padDeadzone', 'Stick deadzone', 'Ignore small stick movements (raise it if your ship drifts)', 0.05, 0.5, 0.01],
+        ['toggle', 'padRumble', 'Vibration', 'Rumble on hits, bombs and big explosions'],
+      ] }, box);
+    };
+    const renderMap = box => {
+      const leg = st(9), m = st(0), prog = st(10);
+      const ul = document.createElement('ul'); ul.className = 'mapList';
+      WAYPOINTS.forEach(([n, d], i) => {
+        const li = document.createElement('li'); li.className = m === MODE.TITLE ? (i === 0 ? 'cur' : '') : (i < leg ? 'done' : (i === leg ? 'cur' : ''));
+        const a = document.createElement('span'); a.textContent = n; const b = document.createElement('span'); b.textContent = d; li.append(a, b); ul.appendChild(li);
+      });
+      const tr = document.createElement('div'); tr.className = 'maptrack'; const u = document.createElement('u'); tr.appendChild(u);
+      u.style.width = (m === MODE.TITLE ? 0 : Math.min(1, (leg + prog) / WAYPOINTS.length) * 100) + '%';
+      const r = document.createElement('p'); r.className = 'intro';
+      r.textContent = m === MODE.TITLE ? 'AWAITING LAUNCH // NEXT STOP: MERCURY'
+        : st(15) ? `MEGA SHIP BLOCKING ${wpName(leg)} // HULL ${Math.round(st(16) * 100)}%`
+        : `EN ROUTE TO ${wpName(leg)} (${leg < WAYPOINTS.length ? WAYPOINTS[leg][1] : 'UNCHARTED'}) // ${Math.round(prog * 100)}% OF LEG // LAST ARRIVAL: ${st(26) >= 0 ? wpName(st(26)) : 'NONE'}`;
+      box.append(ul, tr, r);
+    };
+    const renderLog = box => {
+      const d = document.createElement('div'); d.className = 'histLog';
+      if (!alice.history.length) { d.textContent = 'Nothing yet.'; }
+      alice.history.forEach(h => { const row = document.createElement('div'); if (h.cls) row.className = h.cls; const t = document.createElement('span'); t.className = 't'; t.textContent = h.stamp; const b = document.createElement('span'); b.textContent = h.text; row.append(t, b); d.appendChild(row); });
+      box.appendChild(d);
+      setTimeout(() => { pages.scrollTop = pages.scrollHeight; }, 0);
+    };
+    const render = () => {
+      pages.textContent = '';
+      const page = document.createElement('section'); page.className = 'page';
+      const h = document.createElement('h3'); const p = document.createElement('p'); p.className = 'intro';
+      if (tab === 'controls') { h.textContent = 'CONTROLS'; p.textContent = 'Press a key slot, then the new key. Backspace clears the slot, Esc cancels. A key can only do one thing, so taking it moves it here.'; }
+      else if (tab === 'map') { h.textContent = 'GALACTIC JOURNEY MAP'; p.textContent = 'From Mercury out to Ross 128. In combat mode a mega ship guards every stop.'; }
+      else if (tab === 'log') { h.textContent = 'A.L.I.C.E. LOG'; p.textContent = 'Everything she has said this session, newest last.'; }
+      else { h.textContent = PAGES[tab].title; p.textContent = PAGES[tab].intro; }
+      page.append(h, p);
+      if (tab === 'controls') renderControls(page);
+      else if (tab === 'map') renderMap(page);
+      else if (tab === 'log') renderLog(page);
+      else renderSettings(PAGES[tab], page);
+      pages.appendChild(page);
+      document.querySelectorAll('#menu .tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === tab));
+    };
+    const finishRebind = code => {
+      const r = rebinding; rebinding = null;
+      if (!r) return;
+      if (code === 'Escape') { render(); return; }
+      if (code === 'Backspace' || code === 'Delete') bindings[r.id][r.slot] = '';
+      else {
+        for (const id in bindings) bindings[id] = bindings[id].map(c => c === code ? '' : c);   // a key does one thing
+        bindings[r.id][r.slot] = code;
+      }
+      rebuildKeys(); render();
+      const again = [...pages.querySelectorAll('.keyrow')].find(x => x.firstChild.textContent === ACTIONS.find(a => a[0] === r.id)[1]);
+      if (again) again.children[1 + r.slot].focus();
+    };
+    const info = () => {
+      const m = st(0), t = Math.floor(st(22));
+      if (m === MODE.TITLE) return 'HANGAR // ' + (st(19) ? 'TYPE-045H HEAVY' : 'TYPE-045 SCOUT');
+      return `SCORE ${st(1)} // T+${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')} // ` +
+        (m === MODE.OVER ? 'SHIP DISABLED' : `EN ROUTE TO ${wpName(st(9))}`);
+    };
+    const show = which => {
+      if (which) tab = which;
+      const m = st(0);
+      if (m === MODE.PLAY) { command(CMD.SET_PAUSE, 1); resumeOnClose = true; }
+      const inRun = m === MODE.PLAY || m === MODE.PAUSED;
+      $('menuTitle').textContent = inRun ? 'PAUSED' : 'SETTINGS';
+      $('mResume').textContent = inRun ? 'RESUME' : 'CLOSE';
+      $('mRestart').hidden = m === MODE.TITLE; $('mQuit').hidden = m === MODE.TITLE;
+      $('runInfo').textContent = info();
+      for (const k in held) held[k] = false;
+      if (game) game.set_pointer(0, 0, 0);
+      render();
+      if (!isOpen) lastFocus = document.activeElement;
+      isOpen = true; el.hidden = false;
+      $('mResume').focus({ preventScroll: true });
+    };
+    const close = () => {
+      if (!isOpen) return;
+      if (rebinding) { rebinding = null; }
+      isOpen = false; el.hidden = true;
+      if (resumeOnClose && st(0) === MODE.PAUSED) command(CMD.SET_PAUSE, 0);
+      resumeOnClose = false;
+      canvas.focus({ preventScroll: true });
+    };
+    $('mResume').addEventListener('click', close);
+    $('mRestart').addEventListener('click', () => { command(CMD.RESTART); resumeOnClose = false; close(); });
+    $('mQuit').addEventListener('click', () => { command(CMD.MENU); resumeOnClose = false; close(); });
+    document.querySelectorAll('#menu .tab').forEach(t => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
+    el.addEventListener('click', e => { if (e.target === el) close(); });
+    el.addEventListener('keydown', e => {   // keep Tab inside the menu
+      if (e.key !== 'Tab') return;
+      const f = [...el.querySelectorAll('button:not([hidden]),input')].filter(x => x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    document.addEventListener('fullscreenchange', () => { if (isOpen && tab === 'graphics') render(); });
+    return { show, close, finishRebind, rerender: () => { if (isOpen) render(); }, get isOpen() { return isOpen; }, get tab() { return tab; } };
+  })();
+
+  // ------------------------------------------------------------- gamepad ----
+  const pad = (() => {
+    let prev = [], name = '', lastDir = 0, repeatT = 0, wasActive = false, holdFire = false, thrAcc = 0;   // holdFire: ignore A/RT until released
+    const active = () => { const ps = navigator.getGamepads ? navigator.getGamepads() : []; for (const p of ps || []) if (p && p.connected) return p; return null; };
+    const readName = () => { const gp = active(); if (gp) name = (gp.id || 'gamepad').replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'gamepad'; return name; };
+    const status = () => {
+      const gp = active();
+      if (gp) readName();
+      if (menu.tab === 'controls') menu.rerender();
+    };
+    addEventListener('gamepadconnected', () => { status(); alice.say(`Controller connected: ${name}.` + (active() && active().mapping !== 'standard' ? ' Its buttons may not match the standard layout.' : ''), { key: 'pad', cd: 3 }); });
+    addEventListener('gamepaddisconnected', () => { status(); if (game) game.set_analog(0, 0, 0); for (const k in held) held[k] = false; alice.say('Controller disconnected.', { key: 'pad', cd: 3 }); });
+    const rumble = (ms, strong, weak) => {
+      if (!settings.padRumble) return;
+      const gp = active(), a = gp && gp.vibrationActuator;
+      if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {});
+    };
+    // menus: move focus, change sliders, choose, go back
+    const step = dir => {
+      const items = [...$('menu').querySelectorAll('button,input')].filter(x => !x.hidden && x.offsetParent !== null);
+      if (!items.length) return;
+      const el = document.activeElement;
+      if ((dir === 3 || dir === 4) && el && el.type === 'range') {
+        el.value = +el.value + (dir === 4 ? 1 : -1) * +el.step * (el.step < 0.05 ? 2 : 1);
+        el.dispatchEvent(new Event('input')); return;
+      }
+      let i = items.indexOf(el);
+      i = i < 0 ? 0 : (i + (dir === 1 || dir === 3 ? -1 : 1) + items.length) % items.length;
+      items[i].focus(); items[i].scrollIntoView({ block: 'nearest' });
+    };
+    const poll = dt => {
+      const gp = active();
+      if (!gp) { if (wasActive) { wasActive = false; prev = []; if (game) game.set_analog(0, 0, 0); } return 0; }
+      if (!wasActive) { wasActive = true; status(); }
+      const btn = gp.buttons.map(b => !!b && (b.pressed || b.value > 0.5));
+      const down = i => !!btn[i], hit = i => !!btn[i] && !prev[i];
+      let x = gp.axes[0] || 0, y = gp.axes[1] || 0;
+      const mag = Math.hypot(x, y), dz = settings.padDeadzone;
+      if (mag < dz) { x = 0; y = 0; } else { const k = Math.min(1, (mag - dz) / (1 - dz)) / mag; x *= k; y *= k; }
+      const anyHit = btn.some((b, i) => b && !prev[i]);
+      let bits = 0;
+      try {
+        if (anyHit) startAudio();
+        if ($('boot')) { if ((hit(0) || hit(9)) && $('bootGo').style.visibility === 'visible') { finishBoot(); holdFire = true; } return 0; }
+        if (menu.isOpen) {
+          if (game) game.set_analog(0, 0, 0);
+          let dir = 0;
+          if (down(12) || y < -0.6) dir = 1; else if (down(13) || y > 0.6) dir = 2; else if (down(14) || x < -0.6) dir = 3; else if (down(15) || x > 0.6) dir = 4;
+          if (dir && dir !== lastDir) { repeatT = 0.35; if (!rebinding) step(dir); }
+          else if (dir) { repeatT -= dt; if (repeatT <= 0) { repeatT = 0.11; if (!rebinding) step(dir); } }
+          lastDir = dir;
+          if (hit(0) && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click();
+          if (hit(1) || hit(9)) { if (rebinding) menu.finishRebind('Escape'); else menu.close(); }
+          holdFire = true;
+          return 0;
+        }
+        lastDir = 0;
+        const m = st(0);
+        if (x < -0.5) bits |= 1; if (x > 0.5) bits |= 2; if (y < -0.5) bits |= 8; if (y > 0.5) bits |= 16;
+        if (holdFire && !down(0) && !down(7)) holdFire = false;
+        if ((down(0) || down(7)) && !holdFire) bits |= 4;
+        if (m === MODE.TITLE) {
+          if (down(14)) bits |= 1; if (down(15)) bits |= 2;
+          if (hit(8)) command(CMD.COMBAT, 2);
+          if (hit(9)) menu.show();
+        } else if (m === MODE.PLAY) {
+          if (hit(4)) command(CMD.ROLL, -1);
+          if (hit(5)) command(CMD.ROLL, 1);
+          if (hit(2)) command(CMD.CYCLE, 1);
+          if (hit(6)) command(CMD.CYCLE, -1);
+          if (hit(14)) command(CMD.ITEM, 0);
+          if (hit(12)) command(CMD.ITEM, 1);
+          if (hit(15)) command(CMD.ITEM, 2);
+          if (hit(13)) command(CMD.THROTTLE, (st(7) + 1) % 4);
+          const ry = gp.axes[3] || 0;
+          if (Math.abs(ry) > 0.3) { thrAcc += -ry * dt * 0.7; if (Math.abs(thrAcc) >= 0.01) { nudgeThrottle(thrAcc); thrAcc = 0; } }
+          if (down(1)) bits |= 32;
+          if (hit(3)) command(CMD.AUTOPILOT, 2);
+          if (hit(9)) menu.show();
+        } else if (m === MODE.OVER) {
+          if (hit(1)) command(CMD.MENU);
+          if (hit(9)) menu.show();
+        } else if (m === MODE.PAUSED && (hit(9) || hit(0))) menu.show();
+        if (game) game.set_analog(x, -y, m === MODE.PLAY && (x || y) ? 1 : 0);
+        return bits;
+      } finally { prev = btn; }
+    };
+    return { poll, rumble, connected: () => !!active(), name: readName };
+  })();
+
+  // ----------------------------------------------------------------- HUD ----
+  const hud = $('hud');
+  const radarCtx = $('radar').getContext('2d'), radarImg = radarCtx.createImageData(96, 96);
+  let lastUi = 0;
+  const setW = (id, f) => { $(id).style.width = Math.max(0, Math.min(100, f * 100)) + '%'; };
+  const setText = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+  const AP_KIND = ['SCANNING', 'ENGAGING ASTEROID', 'ENGAGING FIGHTER', 'ENGAGING TURRET', 'ENGAGING MEGA SHIP', 'COLLECTING STAR', 'COLLECTING SUPPLY CRATE', 'EVASIVE MANEUVERS'];
+  const updateHud = () => {
+    const m = st(0), armor = st(2), maxA = st(3) || 100, heat = st(4), thr = st(7), w = st(6), leg = st(9), prog = st(10);
+    if (hud.dataset.mode !== String(m)) hud.dataset.mode = m;
+    const af = armor / maxA;
+    setText('hScore', String(st(1)));
+    setText('hMult', st(27) > 1 ? 'X' + st(27) : '');
+    setW('hArmor', af); setText('hArmorV', Math.round(af * 100) + '%');
+    $('hArmor').style.background = af > 0.5 ? 'var(--cyan)' : af > 0.25 ? 'var(--amber)' : 'var(--red)';
+    setW('hHeat', heat / 100); setText('hHeatV', Math.round(heat) + '%');
+    $('hHeat').style.background = st(5) ? 'var(--red)' : heat > 70 ? 'var(--amber)' : 'var(--cyan)';
+    const setPct = Math.round(st(36) * 100), speedC = (st(8) / 150).toFixed(2);
+    setText('hThrust', `THROTTLE ${setPct}% // ${speedC} c` + (st(39) ? ' // BOOST' : '') + (st(14) > 0 ? ' // POWER-UP' : ''));
+    $('hSpeed').firstChild.nodeValue = speedC;
+    setText('hThrPct', `THROTTLE ${setPct}%` + (st(39) ? ' // BOOST' : ''));
+    if (!thrDragging && document.activeElement !== thr) thr.value = setPct;
+    document.querySelectorAll('#hud [data-preset]').forEach(b => b.classList.toggle('on', Math.abs([0, 0.35, 0.65, 1][+b.dataset.preset] - st(36)) < 0.005));
+    setW('hEng', st(37) * (st(39) ? 1 : 0.85) + (st(39) ? 0.15 : 0)); setW('hBoostBar', st(38));
+    const vx = st(40), vy = st(41);
+    $('rcL').classList.toggle('on', vx < -0.15); $('rcR').classList.toggle('on', vx > 0.15);
+    $('rcU').classList.toggle('on', vy > 0.15); $('rcD').classList.toggle('on', vy < -0.15);
+    const sys = st(5) ? 'WEAPONS OVERHEATED' : af < 0.3 ? 'ARMOR CRITICAL' : st(19) ? 'TYPE-045H HEAVY' : 'TYPE-045 SCOUT';
+    setText('hSys', sys); $('hSys').className = 'hline' + ((st(5) || af < 0.3) ? ' alert' : '');
+    setText('hWeapon', WEAPONS[w][0]); $('hWeapon').style.color = ['#fff5a0', '#ff5e7a', '#8fe0ff', '#ffb02e'][w];
+    [...$('hDots').children].forEach((d, i) => d.classList.toggle('on', i === w));
+    for (let i = 0; i < 3; i++) { const n = st(11 + i); setText('n' + i, String(n)); document.querySelector(`#hud [data-item="${i}"]`).classList.toggle('empty', !n); }
+    setText('contacts', String(Math.max(0, st(23))));
+    const boss = !!st(15);
+    $('hNav').hidden = boss; $('hBoss').hidden = !boss;
+    if (boss) setW('hBossHp', st(16));
+    else {
+      setText('hDest', ''); $('hDest').textContent = 'NEXT: ' + wpName(leg);
+      const sm = document.createElement('small'); sm.textContent = leg < WAYPOINTS.length ? WAYPOINTS[leg][1] : 'UNCHARTED'; $('hDest').appendChild(sm);
+      setW('hLeg', prog);
+    }
+    $('hTrench').hidden = !st(17);
+    const ap = !!st(18);
+    $('hAuto').hidden = !ap;
+    if (ap) setText('hAutoSub', AP_KIND[st(24)] + (st(25) > 0 && st(24) !== 7 ? ` // RANGE ${Math.round(st(25))}` : '') + ` // ${WEAPONS[w][0]}`);
+    $('tAuto').classList.toggle('on', ap); $('hAP').classList.toggle('on', ap); $('hAP').setAttribute('aria-pressed', ap);
+    $('hAP').textContent = ap ? 'AUTOPILOT: ON' : 'AUTOPILOT';
+  };
+
+  // ------------------------------------------------------------ A.L.I.C.E. ----
+  const alice = (() => {
+    const log = $('log'), orb = $('orb');
+    const cooldown = {};
+    let tts = null, sample = null, busy = false;
+    const IMPORTANT = new Set([1, 6, 10, 11, 12, 16, 22, 23]);
+    const stamp = () => { const t = Math.floor(st(22)); return st(0) === MODE.TITLE ? '--:--' : 'T+' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+    const history = [];
+    const line = (text, cls = '', who = 'A') => {
+      const shown = (who === 'A' ? '' : '> ') + text, when = stamp();
+      history.push({ stamp: when, text: shown, cls }); if (history.length > 200) history.shift();
+      const d = document.createElement('div'); d.dataset.born = performance.now();
+      const t = document.createElement('span'); t.className = 't'; t.textContent = when;
+      const b = document.createElement('span'); b.textContent = shown;
+      if (cls) d.className = cls;
+      d.append(t, b); log.appendChild(d);
+      while (log.children.length > 4) log.firstChild.remove();
+      return b;
+    };
+    const fade = () => { const now = performance.now(); for (const d of log.children) d.classList.toggle('old', now - d.dataset.born > 9000); };
+    const speak = text => {
+      if (!settings.vox || !settings.sound) return;
+      if (tts) { tts.speak(text, { voice: 'glassy', rate: settings.voxRate }).catch(() => {}); return; }
+      try { const u = new SpeechSynthesisUtterance(text); u.rate = settings.voxRate; u.pitch = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+    };
+    const say = (text, o = {}) => {
+      const now = performance.now() / 1000;
+      if (o.key) { if (now < (cooldown[o.key] || 0)) return; cooldown[o.key] = now + (o.cd || 4); }
+      line(text, o.cls || '');
+      if (o.cls) { orb.classList.add('alert'); setTimeout(() => orb.classList.remove('alert'), 1500); }
+      if (o.speak !== false) speak(text);
+    };
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    const armorPct = () => Math.round(st(2) / (st(3) || 100) * 100);
+
+    const onEvent = (code, arg) => {
+      if (settings.chatter === 0) return;
+      if (settings.chatter === 1 && !IMPORTANT.has(code)) return;
+      const ap = !!st(18), dest = title(wpName(st(9)));
+      switch (code) {
+        case 1: say(`Online. Type-045 ${arg ? 'heavy' : 'scout'} frame synchronized. ` + (st(20) ? 'Course laid in for Mercury. Expect trench runs and a mega ship at every stop.' : 'Free flight: the scope is clear. Enjoy the view.')); break;
+        case 2: say('Hostile fighter on station. It will strafe us, then dive.', { key: 'arrive', cd: 10 }); break;
+        case 3: say(pick(['Splash one.', 'Fighter down.', 'Target destroyed.', 'Good kill.']), { key: 'kill', cd: 6 }); break;
+        case 4: say('First target down. Good shooting.'); break;
+        case 5: say(`Hull hit. Armor at ${armorPct()}%.`, { key: 'hit', cd: 5, cls: 'alert' }); break;
+        case 6: say(`Armor critical, ${armorPct()}%. ` + (st(12) > 0 ? (ap ? 'Applying an armor kit.' : `Press ${keysOf('armor')} for an armor kit.`) : 'Grab a heart or shoot a green crate.'), { cls: 'crit' }); break;
+        case 7: say('Weapons overheated. Let them cool.', { key: 'heat', cd: 8, cls: 'alert' }); break;
+        case 8: say(st(20) ? 'Entering the trench. Turrets on both walls.' : 'Entering the canyon. Hold steady.', { key: 'trench', cd: 5 }); break;
+        case 9: say('We are clear of the trench.', { key: 'trenchout', cd: 5 }); break;
+        case 10: say(`Mega ship on intercept! It is guarding ${dest}.` + (st(11) > 0 && !ap ? ` A bomb will hurt it badly. Press ${keysOf('bomb')}.` : ''), { cls: 'crit' }); break;
+        case 11: say(`Mega ship destroyed! The way to ${dest} is open.`); break;
+        case 12: { const n = title(wpName(arg)), d = arg < WAYPOINTS.length ? WAYPOINTS[arg][1] : ''; say(`Arrived at ${n}${d ? ', ' + d + ' from Sol' : ''}. Next stop: ${title(wpName(arg + 1))}.`); break; }
+        case 13: say(`${title(ITEMS[arg])} stowed.` + (ap ? '' : ` Press ${keysOf(['bomb', 'armor', 'power'][arg])} to use it.`), { key: 'item' + arg, cd: 6 }); break;
+        case 14: say(['Bomb away!', 'Armor kit applied.', 'Power-up engaged. Invincible for six seconds.'][arg], { key: 'use' + arg, cd: 2 }); break;
+        case 15: say(pick(['Deflected!', 'Bolt deflected.', 'Nice roll.']), { key: 'deflect', cd: 8, speak: false }); break;
+        case 16: say('Hull integrity zero. Pilot... I am losing the link.', { cls: 'crit' }); break;
+        case 17: say('Power-up depleted.', { key: 'pow', cd: 3 }); break;
+        case 18: say(pick(['Turret down.', 'Turret neutralized.']), { key: 'turret', cd: 8, speak: false }); break;
+        case 19: say(`${arg} stars in a row!`); break;
+        case 20: say('Fighter diving at us. Break left or right!', { key: 'dive', cd: 8, cls: 'alert' }); break;
+        case 21: say(`No ${ITEMS[arg]} in stock. Shoot supply crates to collect more.`, { key: 'none' + arg, cd: 4 }); break;
+        case 22: say('Autopilot engaged. I have the controls.'); break;
+        case 23: say('You have the controls, pilot.'); break;
+        case 24: if (!ap) say(`${title(WEAPONS[arg][0])}: ${WEAPONS[arg][1].toLowerCase()}.`, { key: 'weapon', cd: 1, speak: false }); break;
+        case 25: say(`Throttle: ${['stop', 'cruise', 'fast', 'warp'][arg]}.`, { key: 'thr', cd: 1, speak: false }); break;
+      }
+    };
+
+    const telemetry = () => ({
+      mode: ['hangar', 'flying', 'game over', 'paused'][st(0)], ship: st(19) ? 'Type-045H heavy' : 'Type-045 scout', combat: !!st(20),
+      difficulty: ['easy', 'normal', 'hard'][settings.difficulty],
+      score: st(1), armorPercent: armorPct(), heatPercent: Math.round(st(4)), overheated: !!st(5), weapon: WEAPONS[st(6)][0],
+      throttlePercent: Math.round(st(36) * 100), speedC: +(st(8) / 150).toFixed(2), boostFuelPercent: Math.round(st(38) * 100), destination: wpName(st(9)), legPercent: Math.round(st(10) * 100),
+      lastArrived: st(26) >= 0 ? wpName(st(26)) : 'none yet', inventory: { bombs: st(11), armorKits: st(12), powerUps: st(13) },
+      powerUpSeconds: Math.max(0, st(14)).toFixed(1), megaShip: st(15) ? `engaged, hull ${Math.round(st(16) * 100)}%` : 'none',
+      inTrench: !!st(17), autopilot: !!st(18), enemyFighters: st(29), turrets: st(30), asteroids: st(31), radarContacts: Math.max(0, st(23)),
+      targetsDestroyed: st(21), secondsFlown: Math.round(st(22)), starCombo: st(33), bestScore: st(32),
+      keys: Object.fromEntries(ACTIONS.map(([id]) => [id, keysOf(id)]))
+    });
+    const local = q => {
+      const t = telemetry();
+      if (/\b(speed|how fast|velocity)\b/.test(q) && !/\d/.test(q)) return `${t.speedC} c at ${t.throttlePercent}% throttle. Afterburner fuel ${t.boostFuelPercent}%.`;
+      if (/\b(help|what can you|commands?)\b/.test(q)) return 'Try: "autopilot on", "use bomb", "nova beam", "warp", "throttle 50", "roll left", "status", "where are we", "how many hostiles", "settings". Or ask me anything.';
+      if (/\b(settings?|options|menu|controls|keys?)\b/.test(q)) { menu.show(/\b(controls|keys?)\b/.test(q) ? 'controls' : null); return 'Opening the settings.'; }
+      if (/\b(status|report|how are we|sitrep)\b/.test(q)) return `Armor ${t.armorPercent}%, heat ${t.heatPercent}%, ${t.weapon.toLowerCase()} selected, ${t.inventory.bombs} bombs, ${t.inventory.armorKits} armor kits, ${t.inventory.powerUps} power-ups. Score ${t.score}.`;
+      if (/\b(armor|armour|hull|health|damage)\b/.test(q)) return `Armor at ${t.armorPercent}%.` + (t.inventory.armorKits ? ` We carry ${t.inventory.armorKits} armor kits.` : '');
+      if (/\b(where|destination|next stop|how far|journey|waypoint)\b/.test(q)) return t.mode === 'hangar' ? 'We are in the hangar. First stop is Mercury.' : `En route to ${title(t.destination)}, ${t.legPercent}% of the way. Last arrival: ${title(t.lastArrived)}.`;
+      if (/\b(enem|hostile|threat|radar|contacts?)\b/.test(q)) return `${t.enemyFighters} fighters, ${t.turrets} turrets, ${t.asteroids} asteroids on scope.` + (t.megaShip !== 'none' ? ` Mega ship ${t.megaShip}.` : '');
+      if (/\b(score|points)\b/.test(q)) return `Score ${t.score}. Best ${t.bestScore}. ${t.targetsDestroyed} targets destroyed.`;
+      if (/\b(heat|overheat)\b/.test(q)) return t.overheated ? 'Overheated. Hold fire until the guns cool below 35%.' : `Weapon heat ${t.heatPercent}%.`;
+      if (/\b(items?|inventory|supplies)\b/.test(q)) return `${t.inventory.bombs} bombs, ${t.inventory.armorKits} armor kits, ${t.inventory.powerUps} power-ups.`;
+      if (/\b(boss|mega ?ship)\b/.test(q)) return t.megaShip === 'none' ? 'No mega ship on scope. One guards every waypoint in combat mode.' : `Mega ship ${t.megaShip}. Bombs and the nova beam hit it hardest.`;
+      if (/\b(who are you|your name)\b/.test(q)) return 'A.L.I.C.E., your tactical AI. I watch the scope, call threats, and fly when you hand me the controls.';
+      return null;
+    };
+    const WEAPON_WORDS = [/vulcan|gatling|rapid/, /pulse|rifle|standard/, /nova|beam/, /cannon|heavy gun|splash/];
+    const doCommand = q => {
+      if (/\b(autopilot|auto pilot|take (over|the controls)|fly for me|you have (the )?control)/.test(q) && !/\b(off|disengage|stop|disable|i have)\b/.test(q)) { command(CMD.AUTOPILOT, 1); return ''; }
+      if (/\b(autopilot|auto pilot)\b.*\b(off|disengage|stop|disable)\b|\bi have (the )?control/.test(q)) { command(CMD.AUTOPILOT, 0); return ''; }
+      if (/\b(use|drop|fire|deploy)\b.*\bbomb\b|^bomb$/.test(q)) { command(CMD.ITEM, 0); return ''; }
+      if (/\b(use|apply)\b.*\b(armor|armour|kit|repair)\b|^repair$/.test(q)) { command(CMD.ITEM, 1); return ''; }
+      if (/\b(use|activate)\b.*\bpower/.test(q)) { command(CMD.ITEM, 2); return ''; }
+      for (let i = 0; i < 4; i++) if (WEAPON_WORDS[i].test(q) && /\b(switch|select|use|equip|arm|weapon)\b|^\w+( \w+)?$/.test(q)) { command(CMD.WEAPON, i); return `${title(WEAPONS[i][0])} selected.`; }
+      if (/\bnext weapon\b/.test(q)) { command(CMD.CYCLE, 1); return ''; }
+      if (/\b(prev|previous|last) weapon\b/.test(q)) { command(CMD.CYCLE, -1); return ''; }
+      if (/\b(easy|normal|hard) (mode|difficulty)\b|\bdifficulty (to )?(easy|normal|hard)\b/.test(q)) { const d = /easy/.test(q) ? 0 : /hard/.test(q) ? 2 : 1; settings.difficulty = d; applySettings(); return `Difficulty set to ${['easy', 'normal', 'hard'][d]}.`; }
+      { const m = q.match(/\b(?:throttle|speed)\s*(?:to\s*)?(\d{1,3})\s*%?/); if (m) { command(CMD.THROTTLE_SET, Math.min(100, +m[1])); return `Throttle ${Math.min(100, +m[1])}%.`; } }
+      if (/\b(full stop|all stop|stop|halt|brake)\b/.test(q)) { command(CMD.THROTTLE, 0); return ''; }
+      if (/\b(fast|speed up)\b/.test(q) && !/warp/.test(q)) { command(CMD.THROTTLE, 2); return ''; }
+      if (/\b(cruise|normal speed)\b/.test(q)) { command(CMD.THROTTLE, 1); return ''; }
+      if (/\b(warp|punch it|full speed|max speed)\b/.test(q)) { command(CMD.THROTTLE, 3); return ''; }
+      if (/\broll\b.*\bleft\b/.test(q)) { command(CMD.ROLL, -1); return 'Rolling left.'; }
+      if (/\broll\b.*\bright\b|\bbarrel roll\b/.test(q)) { command(CMD.ROLL, 1); return 'Rolling right.'; }
+      if (/^(pause|hold)$/.test(q)) { if (st(0) === MODE.PLAY) menu.show(); return ''; }
+      if (/\b(launch|start|go)\b/.test(q) && st(0) !== MODE.PLAY && st(0) !== MODE.PAUSED) { command(CMD.LAUNCH); return ''; }
+      if (/\bheavy\b/.test(q) && st(0) === MODE.TITLE) { command(CMD.SHIP, 1); return 'Heavy frame selected.'; }
+      if (/\bscout\b/.test(q) && st(0) === MODE.TITLE) { command(CMD.SHIP, 0); return 'Scout frame selected.'; }
+      if (/free flight/.test(q) && st(0) === MODE.TITLE) { command(CMD.COMBAT, 0); return 'Free flight. No enemies.'; }
+      if (/\bcombat\b/.test(q) && st(0) === MODE.TITLE) { command(CMD.COMBAT, 1); return 'Combat mode. Enemies on.'; }
+      return null;
+    };
+    const tools = [
+      { name: 'use_item', description: 'Use one inventory item now.', inputSchema: { type: 'object', properties: { item: { type: 'string', enum: ['bomb', 'armor_kit', 'power_up'] } }, required: ['item'] },
+        execute: ({ item }) => { command(CMD.ITEM, ['bomb', 'armor_kit', 'power_up'].indexOf(item)); return { ok: true, inventory: telemetry().inventory }; } },
+      { name: 'select_weapon', description: 'Select a weapon.', inputSchema: { type: 'object', properties: { weapon: { type: 'string', enum: ['vulcan', 'pulse_rifle', 'nova_beam', 'heavy_cannon'] } }, required: ['weapon'] },
+        execute: ({ weapon }) => { command(CMD.WEAPON, ['vulcan', 'pulse_rifle', 'nova_beam', 'heavy_cannon'].indexOf(weapon)); return { ok: true }; } },
+      { name: 'set_autopilot', description: 'Turn the autopilot on (A.L.I.C.E. flies) or off (the pilot flies).', inputSchema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'] },
+        execute: ({ on }) => { command(CMD.AUTOPILOT, on ? 1 : 0); return { ok: true, autopilot: !!st(18) }; } },
+      { name: 'set_throttle', description: 'Set the throttle: a preset, or an exact percent (0-100).', inputSchema: { type: 'object', properties: { preset: { type: 'string', enum: ['stop', 'cruise', 'fast', 'warp'] }, percent: { type: 'number' } } },
+        execute: ({ preset, percent }) => { if (typeof percent === 'number') command(CMD.THROTTLE_SET, Math.round(Math.max(0, Math.min(100, percent)))); else command(CMD.THROTTLE, Math.max(0, ['stop', 'cruise', 'fast', 'warp'].indexOf(preset))); return { ok: true, throttlePercent: Math.round(st(36) * 100) }; } },
+      { name: 'set_difficulty', description: 'Change the game difficulty.', inputSchema: { type: 'object', properties: { level: { type: 'string', enum: ['easy', 'normal', 'hard'] } }, required: ['level'] },
+        execute: ({ level }) => { settings.difficulty = ['easy', 'normal', 'hard'].indexOf(level); applySettings(); return { ok: true }; } },
+    ];
+    const askClaude = async q => {
+      busy = true; orb.classList.add('busy'); $('aLink').textContent = 'THINKING…';
+      const b = line('…');
+      const prompt = `You are A.L.I.C.E., the calm, witty onboard tactical AI of a starfighter in the arcade game "Galactic Starfighter". ` +
+        `The pilot flies from Mercury out to Ross 128; trench runs with wall turrets and a mega ship guard each stop in combat mode. ` +
+        `Weapons: vulcan, pulse rifle, nova beam, heavy cannon. Items: bomb (clears field, hurts mega ship), armor kit (+40%), power-up (6 s invincible). ` +
+        `Throttle runs 0-100% with presets stop/cruise/fast/warp; Shift is the afterburner. Barrel rolls deflect enemy shots. Settings (controls, audio, graphics, gameplay) are in the pause menu. ` +
+        `Answer in at most two short sentences, in character, plain text. Use the tools only if the pilot asks you to act.\n\n` +
+        `Live telemetry: ${JSON.stringify(telemetry())}\n\nPilot: ${q}`;
+      try {
+        const r = await sample(prompt, { tools, cache: false, modelTier: 'quick', onText: ({ text }) => { b.textContent = text; } });
+        b.textContent = (r && r.text) || b.textContent;
+        history[history.length - 1].text = b.textContent;
+        speak(b.textContent);
+      } catch (err) {
+        if (err && err.code === 'not_granted') { sample = null; $('aLink').textContent = 'LOCAL CORE'; }
+        b.textContent = 'Neural link unavailable. ' + (local(q) || 'Try "help" for what I can do locally.');
+        history[history.length - 1].text = b.textContent;
+      } finally { busy = false; orb.classList.remove('busy'); $('aLink').textContent = sample ? 'CLAUDE LINK' : 'LOCAL CORE'; }
+    };
+    const handle = raw => {
+      const text = raw.trim(); if (!text) return;
+      line(text, 'me', 'U');
+      const q = text.toLowerCase();
+      const c = doCommand(q);
+      if (c !== null) { if (c) say(c); return; }
+      const a = local(q);
+      if (a && /settings?|options|menu|controls|keys?/.test(q)) { say(a); return; }
+      if (sample && !busy) { askClaude(text); return; }
+      say(a || "I can't answer that from the local core. Try \"help\".");
+    };
+    $('aForm').addEventListener('submit', e => { e.preventDefault(); const v = $('aInput').value; $('aInput').value = ''; $('aInput').blur(); canvas.focus({ preventScroll: true }); document.querySelector('.h-br').classList.remove('talk'); handle(v); });
+
+    if (window.claude && claude.use) {
+      claude.use('sample').then(s => { if (s) { sample = s; $('aLink').textContent = 'CLAUDE LINK'; } }).catch(() => {});
+      claude.use('tts').then(t => { if (t) tts = t; }).catch(() => {});
+      claude.use('dictation').then(d => {
+        if (!d) return;
+        const mic = $('mic'); mic.hidden = false;
+        let heard = '';
+        d.onPartial(({ text }) => { $('aInput').value = heard + text; });
+        d.onFinal(({ text }) => { heard += text + ' '; $('aInput').value = heard; });
+        d.onState(({ state }) => {
+          const on = state === 'listening'; mic.classList.toggle('listening', on); mic.textContent = on ? 'STOP' : 'MIC'; $('aLink').textContent = on ? 'LISTENING…' : (sample ? 'CLAUDE LINK' : 'LOCAL CORE');
+          if (!on && heard.trim()) { const v = heard; heard = ''; $('aInput').value = ''; handle(v); }
+        });
+        mic.addEventListener('click', () => {
+          if (mic.classList.contains('listening')) { d.stop().catch(() => {}); return; }
+          heard = ''; d.start().catch(err => { if (err && err.code === 'not_granted') mic.hidden = true; });
+        });
+      }).catch(() => {});
+    }
+    return { onEvent, say, speak, fade, history, hello: () => say(`A.L.I.C.E. online. Choose your frame, pilot. Type "help" any time; ${keysOf('pause')} opens settings.`) };
+  })();
+
+  // ----------------------------------------------------------------- run ----
+  applySettings();
+  const bytes = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
+  WebAssembly.instantiate(bytes, {}).then(({ instance }) => {
+    const g = game = instance.exports;
+    g.init((Math.random() * 4294967295) >>> 0);
+    g.set_best(+lsGet('scCombatBest') || 0);
+    const W = g.width(), H = g.height();
+    canvas.width = W; canvas.height = H;
+    const img = ctx.createImageData(W, H);
+    $('status').remove();
+    applySettings();
+    let last = performance.now(), best = g.get_best(), frames = 0, fpsT = last;
+    const frame = now => {
+      const input = ((held.left ? 1 : 0) | (held.right ? 2 : 0) | (held.fire || tapped ? 4 : 0) | (held.up ? 8 : 0) | (held.down ? 16 : 0) | (held.boost ? 32 : 0)) | pad.poll(Math.min(0.1, (now - last) / 1000));
+      tapped = false;
+      g.tick((now - last) / 1000, input);
+      last = now;
+      img.data.set(new Uint8Array(g.memory.buffer, g.framebuffer(), W * H * 4));
+      ctx.putImageData(img, 0, 0);
+      S = new Float32Array(g.memory.buffer, g.state(), 48);
+      const n = g.event_count();
+      if (n) { const ev = new Int32Array(g.memory.buffer, g.events(), n * 2).slice(); g.events_clear(); for (let i = 0; i < n; i++) {
+        const c = ev[i * 2], a = ev[i * 2 + 1];
+        if (c === 5) pad.rumble(220, 0.6, 0.9); else if (c === 11 || c === 16) pad.rumble(700, 1, 1); else if (c === 14 && a === 0) pad.rumble(450, 0.9, 0.6); else if (c === 15) pad.rumble(90, 0, 0.5);
+        alice.onEvent(c, a);
+      } }
+      radarImg.data.set(new Uint8Array(g.memory.buffer, g.radar(), 96 * 96 * 4)); radarCtx.putImageData(radarImg, 0, 0);
+      if (now - lastUi > 100) { lastUi = now; updateHud(); alice.fade(); }
+      frames++;
+      if (now - fpsT > 500) { $('fps').textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS'; frames = 0; fpsT = now; }
+      const b = g.get_best(); if (b !== best) { best = b; lsSet('scCombatBest', b); }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }).catch(err => { $('status').textContent = 'COULD NOT START: ' + err.message; });
+}
+</script>
+</body>
+</html>
